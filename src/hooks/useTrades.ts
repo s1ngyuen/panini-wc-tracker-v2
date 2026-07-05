@@ -48,6 +48,7 @@ export function useTrades() {
       requesting: body.requesting,
       trade_with: body.trade_with ?? null,
       proposed: body.proposed ?? false,
+      version: 0,
       created_at: new Date().toISOString(),
     };
 
@@ -83,6 +84,8 @@ export function useTrades() {
    */
   async function updateTrade(id: string, body: UpdateTradeBody): Promise<void> {
     const previous = data ?? [];
+    const current = previous.find((t) => t.id === id);
+    const expectedVersion = current?.version ?? 0;
 
     const optimistic = previous.map((t) =>
       t.id === id ? { ...t, ...body } : t,
@@ -93,8 +96,14 @@ export function useTrades() {
       const res = await fetch(`/api/trades/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, expectedVersion }),
       });
+      if (res.status === 409) {
+        console.warn(`[useTrades] updateTrade conflict for ${id} — refetching`);
+        await mutate();
+        showToast('This trade changed elsewhere — refreshed', 'info');
+        return;
+      }
       if (!res.ok) throw new Error(`PATCH /api/trades/${id} failed: ${res.status}`);
     } catch {
       await mutate(previous, false);

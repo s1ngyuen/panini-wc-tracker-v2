@@ -96,6 +96,9 @@ export const card_counts = pgTable('card_counts', {
   user_id:    text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   card_id:    text('card_id').notNull(),
   count:      integer('count').notNull().default(0),
+  // Optimistic concurrency: PATCH checks WHERE version = $expected and bumps
+  // it; zero rows affected -> 409, client refetches instead of overwriting.
+  version:    integer('version').notNull().default(0),
   updated_at: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
   unq: unique().on(t.user_id, t.card_id),
@@ -109,5 +112,6 @@ export const pending_trades = pgTable('pending_trades', {
   requesting: jsonb('requesting').notNull(),  // TradeItem[] — { cardId: string; count: number }[]
   trade_with: text('trade_with'),             // partner display name — nullable
   proposed:   boolean('proposed').notNull().default(false),
+  version:    integer('version').notNull().default(0),
   created_at: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });

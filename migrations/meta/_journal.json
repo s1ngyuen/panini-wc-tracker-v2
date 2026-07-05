@@ -8,6 +8,13 @@
       "when": 1783247149204,
       "tag": "0000_cultured_molten_man",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1783247474784,
+      "tag": "0001_empty_leper_queen",
+      "breakpoints": true
     }
   ]
 }
