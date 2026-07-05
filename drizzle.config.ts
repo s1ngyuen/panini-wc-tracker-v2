@@ -8,6 +8,8 @@ export default {
   out:     './migrations',
   dialect: 'postgresql',
   dbCredentials: {
-    url: process.env.DATABASE_URL!,
+    // Direct (unpooled) connection -- migrations only, never DATABASE_URL
+    // (the pooled string the app uses at runtime).
+    url: process.env.DIRECT_URL!,
   },
 } satisfies Config;
