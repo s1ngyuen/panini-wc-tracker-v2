@@ -172,7 +172,13 @@ export default function CollectionView() {
         value={stats.valueStr}
       />
 
-      {/* eBay price fetcher */}
+      {/*
+        Two intentional, coexisting price sources -- do not "clean up" to one:
+        1. public/prices.json (static, regenerated offline via
+           scripts/fetch-prices.py, the default/baseline for every user)
+        2. EbayStrip below (live per-user lookup using a self-supplied eBay
+           App ID stored in that user's own browser -- optional, supplementary)
+      */}
       <EbayStrip collection={collection} />
 
       {/* Tab bar */}
