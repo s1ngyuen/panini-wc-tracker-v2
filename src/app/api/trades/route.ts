@@ -26,6 +26,7 @@ export async function GET(): Promise<NextResponse> {
     offering:   row.offering   as TradeItem[],
     requesting: row.requesting as TradeItem[],
     proposed:   row.proposed,
+    version:    row.version,
     created_at: row.created_at.toISOString(),
   }));
 
@@ -110,6 +111,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     offering:   created.offering   as TradeItem[],
     requesting: created.requesting as TradeItem[],
     proposed:   created.proposed,
+    version:    created.version,
     created_at: created.created_at.toISOString(),
   };
 

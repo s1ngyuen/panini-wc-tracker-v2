@@ -4,21 +4,34 @@ import { eq, and, sql, count } from 'drizzle-orm';
 import { auth } from '@/auth';
 import { getDb } from '@/db';
 import { card_counts } from '@/db/schema';
-import type { CollectionMap } from '@/types';
+import type { CollectionMap, VersionedCollectionMap } from '@/types';
 
 // ── GET /api/collection ───────────────────────────────────────────────────────
 // Returns the user's full collection as a flat map: { [cardId]: count }
-export async function GET(): Promise<NextResponse> {
+// (Export/Import and other consumers depend on this exact shape.)
+// Pass ?withVersions=1 to get { [cardId]: { count, version } } instead --
+// used internally by useCollection for optimistic-concurrency PATCHes.
+export async function GET(req: NextRequest): Promise<NextResponse> {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const userId = session.user.id;
 
+  const withVersions = req.nextUrl.searchParams.get('withVersions') === '1';
+
   const rows = await getDb()
-    .select({ card_id: card_counts.card_id, count: card_counts.count })
+    .select({ card_id: card_counts.card_id, count: card_counts.count, version: card_counts.version })
     .from(card_counts)
     .where(eq(card_counts.user_id, userId));
+
+  if (withVersions) {
+    const versioned: VersionedCollectionMap = {};
+    for (const row of rows) {
+      versioned[row.card_id] = { count: row.count, version: row.version };
+    }
+    return NextResponse.json(versioned);
+  }
 
   const collection: CollectionMap = {};
   for (const row of rows) {
@@ -30,7 +43,12 @@ export async function GET(): Promise<NextResponse> {
 
 // ── PATCH /api/collection ─────────────────────────────────────────────────────
 // Upserts a single card count, or deletes the row when count <= 0.
-// Body: { cardId: string; count: number }
+// Body: { cardId: string; count: number; expectedVersion?: number }
+//
+// When expectedVersion is provided, the write only applies if the row's
+// current version still matches -- if another request changed it first,
+// zero rows are affected and we return 409 so the client can refetch and
+// retry instead of silently overwriting a concurrent change.
 export async function PATCH(req: NextRequest): Promise<NextResponse> {
   const session = await auth();
   if (!session?.user?.id) {
@@ -57,27 +75,55 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const { cardId, count: newCount } = body as { cardId: string; count: number };
+  const { cardId, count: newCount, expectedVersion } = body as {
+    cardId: string;
+    count: number;
+    expectedVersion?: number;
+  };
 
   if (newCount <= 0) {
-    await getDb()
+    const conditions = [eq(card_counts.user_id, userId), eq(card_counts.card_id, cardId)];
+    if (expectedVersion !== undefined) {
+      conditions.push(eq(card_counts.version, expectedVersion));
+    }
+    const deleted = await getDb()
       .delete(card_counts)
-      .where(and(eq(card_counts.user_id, userId), eq(card_counts.card_id, cardId)));
-    return NextResponse.json({ cardId, count: 0 });
+      .where(and(...conditions))
+      .returning({ id: card_counts.id });
+
+    if (expectedVersion !== undefined && deleted.length === 0) {
+      return NextResponse.json(
+        { error: 'conflict', message: 'Card was modified by another request' },
+        { status: 409 },
+      );
+    }
+    return NextResponse.json({ cardId, count: 0, version: 0 });
   }
 
-  await getDb()
+  const [updated] = await getDb()
     .insert(card_counts)
-    .values({ user_id: userId, card_id: cardId, count: newCount })
+    .values({ user_id: userId, card_id: cardId, count: newCount, version: 0 })
     .onConflictDoUpdate({
       target: [card_counts.user_id, card_counts.card_id],
       set: {
         count:      newCount,
+        version:    sql`${card_counts.version} + 1`,
         updated_at: sql`now()`,
       },
-    });
+      setWhere: expectedVersion !== undefined
+        ? eq(card_counts.version, expectedVersion)
+        : undefined,
+    })
+    .returning({ count: card_counts.count, version: card_counts.version });
 
-  return NextResponse.json({ cardId, count: newCount });
+  if (expectedVersion !== undefined && !updated) {
+    return NextResponse.json(
+      { error: 'conflict', message: 'Card was modified by another request' },
+      { status: 409 },
+    );
+  }
+
+  return NextResponse.json({ cardId, count: updated?.count ?? newCount, version: updated?.version ?? 0 });
 }
 
 // ── POST /api/collection ──────────────────────────────────────────────────────

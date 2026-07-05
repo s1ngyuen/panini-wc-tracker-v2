@@ -1,23 +1,34 @@
 import useSWR from 'swr';
 import { useToast } from '@/hooks/useToast';
-import type { CollectionMap } from '@/types';
+import type { CollectionMap, VersionedCollectionMap } from '@/types';
 
+// Cache key stays the plain '/api/collection' string so useMigration's
+// global mutate('/api/collection') keeps working -- only the fetcher
+// actually requests the richer, version-carrying response.
 const KEY = '/api/collection';
 
-async function fetcher(url: string): Promise<CollectionMap> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`GET ${url} failed: ${res.status}`);
+async function fetcher(): Promise<VersionedCollectionMap> {
+  const res = await fetch('/api/collection?withVersions=1');
+  if (!res.ok) throw new Error(`GET /api/collection failed: ${res.status}`);
   return res.json();
 }
 
 export function useCollection() {
-  const { data, isLoading, mutate } = useSWR<CollectionMap>(KEY, fetcher, {
+  const { data, isLoading, mutate } = useSWR<VersionedCollectionMap>(KEY, fetcher, {
     revalidateOnFocus: false,
   });
 
   const { show: showToast } = useToast();
 
-  const collection: CollectionMap = data ?? {};
+  // Plain { cardId: count } view for every existing consumer -- unchanged shape.
+  const collection: CollectionMap = {};
+  for (const [cardId, entry] of Object.entries(data ?? {})) {
+    collection[cardId] = entry.count;
+  }
+
+  function versionOf(cardId: string): number {
+    return data?.[cardId]?.version ?? 0;
+  }
 
   /**
    * Patch the API with a new count for a card, applying an optimistic update
@@ -25,13 +36,14 @@ export function useCollection() {
    */
   async function patchCard(cardId: string, newCount: number): Promise<void> {
     const previous = data ?? {};
+    const expectedVersion = versionOf(cardId);
 
     // 1. Optimistic update — do not revalidate yet
-    const optimistic: CollectionMap = { ...previous };
+    const optimistic: VersionedCollectionMap = { ...previous };
     if (newCount <= 0) {
       delete optimistic[cardId];
     } else {
-      optimistic[cardId] = newCount;
+      optimistic[cardId] = { count: newCount, version: expectedVersion };
     }
     await mutate(optimistic, false);
 
@@ -40,11 +52,21 @@ export function useCollection() {
       const res = await fetch('/api/collection', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cardId, count: newCount }),
+        body: JSON.stringify({ cardId, count: newCount, expectedVersion }),
       });
-      if (!res.ok) throw new Error(`PATCH /api/collection failed: ${res.status}`);
-    } catch {
+      if (res.status === 409) {
+        console.warn(`[useCollection] patchCard conflict for ${cardId} — refetching`);
+        await mutate();
+        showToast('This card changed elsewhere — refreshed', 'info');
+        return;
+      }
+      if (!res.ok) {
+        const body = await res.text().catch(() => '<unreadable body>');
+        throw new Error(`PATCH /api/collection failed: ${res.status} ${body}`);
+      }
+    } catch (err) {
       // 3. Roll back on failure
+      console.error('[useCollection] patchCard failed:', err);
       await mutate(previous, false);
       showToast('Failed to save', 'error');
       return;
@@ -68,28 +90,40 @@ export function useCollection() {
    * in a loop (each individual revalidate can overwrite the next card's optimistic).
    */
   async function batchAddCards(cardIds: string[]): Promise<{ failed: number }> {
+    const previous = data ?? {};
+
     // Compute final counts (handles duplicates in the batch)
-    const updates: CollectionMap = {};
+    const updates: VersionedCollectionMap = {};
     for (const cardId of cardIds) {
-      const base = collection[cardId] ?? 0;
-      updates[cardId] = (updates[cardId] ?? base) + 1;
+      const base = updates[cardId]?.count ?? collection[cardId] ?? 0;
+      updates[cardId] = { count: base + 1, version: versionOf(cardId) };
     }
 
     // Single optimistic update
-    await mutate({ ...(data ?? {}), ...updates }, false);
+    await mutate({ ...previous, ...updates }, false);
 
     // All PATCHes in parallel
     let failed = 0;
     await Promise.all(
-      Object.entries(updates).map(async ([cardId, count]) => {
+      Object.entries(updates).map(async ([cardId, { count, version }]) => {
         try {
           const res = await fetch('/api/collection', {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ cardId, count }),
+            body: JSON.stringify({ cardId, count, expectedVersion: version }),
           });
-          if (!res.ok) failed++;
-        } catch {
+          if (res.status === 409) {
+            console.warn(`[useCollection] batchAddCards conflict for ${cardId}`);
+            failed++;
+            return;
+          }
+          if (!res.ok) {
+            const body = await res.text().catch(() => '<unreadable body>');
+            console.error(`[useCollection] batchAddCards PATCH failed for ${cardId}: ${res.status} ${body}`);
+            failed++;
+          }
+        } catch (err) {
+          console.error(`[useCollection] batchAddCards PATCH threw for ${cardId}:`, err);
           failed++;
         }
       })

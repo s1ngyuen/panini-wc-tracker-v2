@@ -1756,9 +1756,10 @@ body::before {
 .card-lightbox__actions {
   padding: 10px 20px 18px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .card-lightbox__qty-row {
@@ -1793,6 +1794,21 @@ body::before {
   min-width: 18px;
   text-align: center;
 }
+
+.card-lightbox__add {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  transition: background .15s, color .15s;
+}
+
+.card-lightbox__add:hover { background: var(--accent); color: #fff; }
 
 .card-lightbox__remove {
   font-family: var(--font-body);

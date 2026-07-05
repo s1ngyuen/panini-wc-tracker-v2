@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, sql } from 'drizzle-orm';
 import { auth } from '@/auth';
 import { getDb } from '@/db';
 import { pending_trades } from '@/db/schema';
@@ -8,8 +8,10 @@ import type { Trade, TradeItem } from '@/types';
 
 // ── PATCH /api/trades/[id] ────────────────────────────────────────────────────
 // Partial update of a pending trade.
-// Body: { offering?: TradeItem[]; requesting?: TradeItem[]; trade_with?: string }
-// Returns 404 if trade not found or belongs to another user.
+// Body: { offering?: TradeItem[]; requesting?: TradeItem[]; trade_with?: string; expectedVersion?: number }
+// Returns 404 if trade not found or belongs to another user, 409 if
+// expectedVersion is provided and no longer matches (another request
+// changed the trade first).
 export async function PATCH(
   req: NextRequest,
   { params }: { params: { id: string } },
@@ -37,7 +39,14 @@ export async function PATCH(
     requesting,
     trade_with,
     proposed,
-  } = body as { offering?: unknown; requesting?: unknown; trade_with?: unknown; proposed?: unknown };
+    expectedVersion,
+  } = body as {
+    offering?: unknown;
+    requesting?: unknown;
+    trade_with?: unknown;
+    proposed?: unknown;
+    expectedVersion?: number;
+  };
 
   // Validate any provided array fields
   const isValidItems = (items: unknown[]): items is TradeItem[] =>
@@ -91,18 +100,33 @@ export async function PATCH(
     );
   }
 
+  updateFields.version = sql`${pending_trades.version} + 1`;
+
+  const conditions = [eq(pending_trades.id, tradeId), eq(pending_trades.user_id, userId)];
+  if (expectedVersion !== undefined) {
+    conditions.push(eq(pending_trades.version, expectedVersion));
+  }
+
   const [updated] = await getDb()
     .update(pending_trades)
     .set(updateFields)
-    .where(
-      and(
-        eq(pending_trades.id,      tradeId),
-        eq(pending_trades.user_id, userId),
-      ),
-    )
+    .where(and(...conditions))
     .returning();
 
   if (!updated) {
+    if (expectedVersion !== undefined) {
+      // Distinguish "doesn't exist" from "version conflict" with one cheap check.
+      const [stillExists] = await getDb()
+        .select({ id: pending_trades.id })
+        .from(pending_trades)
+        .where(and(eq(pending_trades.id, tradeId), eq(pending_trades.user_id, userId)));
+      if (stillExists) {
+        return NextResponse.json(
+          { error: 'conflict', message: 'Trade was modified by another request' },
+          { status: 409 },
+        );
+      }
+    }
     return NextResponse.json({ error: 'Trade not found' }, { status: 404 });
   }
 
@@ -112,6 +136,7 @@ export async function PATCH(
     offering:   updated.offering   as TradeItem[],
     requesting: updated.requesting as TradeItem[],
     proposed:   updated.proposed,
+    version:    updated.version,
     created_at: updated.created_at.toISOString(),
   };
 
