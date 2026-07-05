@@ -28,8 +28,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     signIn: '/',
   },
   callbacks: {
-    session({ session, user }) {
-      session.user.id = user.id;
+    // Under `strategy: 'jwt'`, the session callback receives `{ session, token }`,
+    // not `{ session, user }` — `user` is only passed to the `jwt` callback, and
+    // only on the initial sign-in. Persist the id onto the token there, then read
+    // it back here on every subsequent request.
+    jwt({ token, user }) {
+      if (user?.id) {
+        token.id = user.id;
+      }
+      return token;
+    },
+    session({ session, token }) {
+      if (token?.id) {
+        session.user.id = token.id;
+      }
       return session;
     },
   },
