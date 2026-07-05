@@ -1756,9 +1756,10 @@ body::before {
 .card-lightbox__actions {
   padding: 10px 20px 18px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .card-lightbox__qty-row {
