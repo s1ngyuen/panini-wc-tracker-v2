@@ -42,9 +42,13 @@ export function useCollection() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cardId, count: newCount }),
       });
-      if (!res.ok) throw new Error(`PATCH /api/collection failed: ${res.status}`);
-    } catch {
+      if (!res.ok) {
+        const body = await res.text().catch(() => '<unreadable body>');
+        throw new Error(`PATCH /api/collection failed: ${res.status} ${body}`);
+      }
+    } catch (err) {
       // 3. Roll back on failure
+      console.error('[useCollection] patchCard failed:', err);
       await mutate(previous, false);
       showToast('Failed to save', 'error');
       return;
@@ -88,8 +92,13 @@ export function useCollection() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ cardId, count }),
           });
-          if (!res.ok) failed++;
-        } catch {
+          if (!res.ok) {
+            const body = await res.text().catch(() => '<unreadable body>');
+            console.error(`[useCollection] batchAddCards PATCH failed for ${cardId}: ${res.status} ${body}`);
+            failed++;
+          }
+        } catch (err) {
+          console.error(`[useCollection] batchAddCards PATCH threw for ${cardId}:`, err);
           failed++;
         }
       })
