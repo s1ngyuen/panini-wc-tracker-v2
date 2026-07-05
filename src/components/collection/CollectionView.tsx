@@ -21,7 +21,7 @@ import EbayStrip from './EbayStrip';
 type TabKey = 'all' | 'core' | 'upgrades' | 'le' | 'wcm' | 'special' | 'dupes';
 
 export default function CollectionView() {
-  const { collection, removeCard } = useCollection();
+  const { collection, addCard, removeCard } = useCollection();
   const { trades } = useTrades();
   const { runMigration } = useMigration();
 
@@ -124,6 +124,11 @@ export default function CollectionView() {
     }
   }
 
+  async function handleLightboxAdd() {
+    if (!lightboxCard) return;
+    await addCard(String(lightboxCard.id));
+  }
+
   async function handleLightboxRemove(qty: number) {
     if (!lightboxCard) return;
     await removeCard(String(lightboxCard.id), qty);
@@ -218,6 +223,7 @@ export default function CollectionView() {
         <CardLightbox
           card={lightboxCard}
           count={lightboxCount}
+          onAdd={handleLightboxAdd}
           onRemove={handleLightboxRemove}
           onClose={() => setLightboxCard(null)}
         />

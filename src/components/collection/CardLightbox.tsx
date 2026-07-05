@@ -7,6 +7,7 @@ import { getPrice, getCurrency, getUpdated } from '@/lib/prices';
 interface Props {
   card: Card | BonusCard | null;
   count: number;
+  onAdd: () => void;
   onRemove: (qty: number) => void;
   onClose: () => void;
 }
@@ -23,7 +24,7 @@ function statusClass(count: number): string {
   return 'card-lightbox__status card-lightbox__status--owned';
 }
 
-export default function CardLightbox({ card, count, onRemove, onClose }: Props) {
+export default function CardLightbox({ card, count, onAdd, onRemove, onClose }: Props) {
   const [qty, setQty] = useState(1);
   const isOpen = card !== null;
 
@@ -63,9 +64,15 @@ export default function CardLightbox({ card, count, onRemove, onClose }: Props) 
   const removeLabel = clampedQty === 1
     ? 'Remove Card'
     : `Remove ${clampedQty} Copies`;
+  const addLabel = count === 0 ? 'Add to Collection' : 'Add Another Copy';
 
   function changeQty(next: number) {
     setQty(Math.max(1, Math.min(next, count)));
+  }
+
+  function handleAdd() {
+    if (!card) return;
+    onAdd();
   }
 
   async function handleRemove() {
@@ -141,6 +148,14 @@ export default function CardLightbox({ card, count, onRemove, onClose }: Props) 
               </button>
             </div>
           )}
+
+          <button
+            className="card-lightbox__add"
+            aria-label="Add copy to collection"
+            onClick={handleAdd}
+          >
+            {addLabel}
+          </button>
 
           <button
             className="card-lightbox__remove"

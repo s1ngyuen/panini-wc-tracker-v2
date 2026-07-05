@@ -1794,6 +1794,21 @@ body::before {
   text-align: center;
 }
 
+.card-lightbox__add {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  transition: background .15s, color .15s;
+}
+
+.card-lightbox__add:hover { background: var(--accent); color: #fff; }
+
 .card-lightbox__remove {
   font-family: var(--font-body);
   font-size: 12px;
