@@ -8,7 +8,7 @@ on:
 
 jobs:
   check:
-    name: Typecheck & Lint
+    name: Typecheck, Lint & Build
     runs-on: ubuntu-latest
 
     steps:
@@ -27,3 +27,16 @@ jobs:
 
       - name: Lint
         run: npx next lint
+
+      - name: Build
+        # Placeholder values, not real secrets — nothing at build time makes a
+        # live DB/OAuth call (all API routes are `dynamic = 'force-dynamic'`),
+        # these just need to be non-empty so module-scope client construction
+        # (e.g. src/auth.ts's getDb()) doesn't throw.
+        env:
+          DATABASE_URL: postgresql://user:pass@ep-ci-placeholder-pooler.us-east-1.aws.neon.tech/db?sslmode=require
+          AUTH_SECRET: ci-placeholder-secret-not-used-for-anything-real
+          AUTH_URL: http://localhost:3000
+          GOOGLE_CLIENT_ID: ci-placeholder
+          GOOGLE_CLIENT_SECRET: ci-placeholder
+        run: npm run build

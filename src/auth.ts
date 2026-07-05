@@ -11,6 +11,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     sessionsTable:          sessions,
     verificationTokensTable: verificationTokens,
   }),
+  // Explicit — NextAuth v5 silently defaults to "database" sessions the
+  // moment an adapter is present, which costs a DB read on every
+  // authenticated request. "jwt" avoids that. Only switch to "database" if
+  // server-side session revocation becomes a real requirement.
+  session: {
+    strategy: 'jwt',
+  },
   providers: [
     Google({
       clientId:     process.env.GOOGLE_CLIENT_ID!,
